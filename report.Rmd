@@ -1,0 +1,56 @@
+---
+title: "Predicting Housing-Cost Hardship in Canada (CHS 2018–2022)"
+author: "Yan Kei Chan"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: false
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+eda_df     <- readRDS(file.path("outputs", "eda_by_year.rds"))
+metrics_df <- readRDS(file.path("outputs", "model_metrics.rds"))
+```
+
+# Introduction / Executive Summary
+
+This project models household housing-cost hardship across the 2018, 2021, and 2022 cycles of the Canadian Housing Survey (CHS) microdata (141,409 total rows prior to filtering). The binary target (`hardship_flag`) is derived from `EHA_10`, coding "Very difficult" (1) and "Difficult" (2) as `Yes`, neutral/easy responses (3–5) as `No`, and excluding reserved non-response/skip codes (6–9). A reproducible R pipeline (`script.R`) handles auto-unzipping, multi-wave schema alignment, sentinel-code cleaning, an 80/20 stratified train/test split, and a comparison between regularized logistic regression (`glmnet`) and a random forest (`ranger`).
+
+# Methods and Analysis
+
+- **Data cleaning & leakage control:** Waves were harmonized to shared columns and filtered to valid `EHA_10` responses. Reserved missing ranges from `codebook_variables.csv` (such as `6 THRU 9` and scaled `9999999.96 THRU 9999999.99` codes) were converted to `NA`, with median/mode imputation fit strictly inside the training set. Direct hardship, shelter-cost-ratio, core-housing-need, ID columns, and `PFWEIGHT` were excluded from the feature matrix to prevent leakage.
+- **Train/test split rationale:** An 80/20 stratified split preserves class prevalence across training and testing while leaving ample test observations for threshold and imbalance analysis.
+- **Exploratory analysis & weights:** Survey weights (`PFWEIGHT`) are reported in descriptive summaries to account for CHS oversampling (including social/affordable housing), while unweighted predictions are evaluated on the held-out split.
+- **Modeling approach:** Elastic Net (`glmnet`, $\alpha = 0.5$, 5-fold CV) serves as an interpretable regularized baseline, paired with Random Forest (`ranger`, 300 trees, probability mode) to capture non-linear interactions.
+
+```{r eda-table}
+knitr::kable(eda_df, digits = 4, caption = "Unweighted and Weighted Hardship Rates by Survey Cycle")
+```
+
+![](outputs/fig_hardship_by_year.png)
+
+# Results
+
+`ranger` outperformed `glmnet` on PR-AUC, ROC-AUC, and F1 at the default 0.50 cutoff on the held-out 20% test set.
+
+```{r results-table}
+knitr::kable(metrics_df, digits = 4, caption = "Held-Out Test Set Metrics")
+```
+
+![](outputs/fig_model_comparison.png)
+
+Discuss class imbalance, why PR-AUC matters alongside ROC-AUC, and how tuning the classification threshold away from 0.50 would trade precision against recall.
+
+# Conclusion
+
+- **Summary & impact:** Multi-wave CHS microdata supports reproducible hardship screening, highlighting non-linear household risk patterns useful for policy framing and portfolio review.
+- **Limitations:** Unweighted model training does not fully incorporate survey design/replicate weights; pooled cross-sections cannot establish causality; sentinel-code parsing relies on codebook range strings.
+- **Future work:** Add `xgboost` or tuned `ranger` hyperparameters, evaluate CV-selected probability thresholds, and compare against `EHA_25` (skipped/delayed rent or mortgage payments) in a separate extension.
+
+# References
+
+- Statistics Canada. *Canadian Housing Survey (CHS), Public Use Microdata Files (Catalogue 46-25-0001)*.
+- Kaggle mirror: *Canadian Housing Survey Microdata 2018 to 2022* (`johnnykhan1/canada-housing-survey-microdata-2018-2022`).
+- R packages: `dplyr`, `tidyr`, `caret`, `glmnet`, `ranger`, `PRROC`, `pROC`, `ggplot2`.
